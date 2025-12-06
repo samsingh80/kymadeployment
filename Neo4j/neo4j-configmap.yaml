@@ -1,0 +1,38 @@
+# ConfigMap for neo4j.conf production settings
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: neo4j-config
+  namespace: kube-scb
+data:
+  neo4j.conf: |
+    # Neo4j production configuration
+    
+    # Database location
+    server.databases.default_to_read_only=false
+    
+    # Network configuration
+    server.default_listen_address=0.0.0.0
+    server.default_advertised_address=neo4j.kube-scb.svc.cluster.local
+    
+    # Transaction logging
+    server.directories.transaction.logs.root=/data
+    
+    # GC settings for low-pause-time collection
+    server.jvm.additional=-XX:+UseG1GC
+    server.jvm.additional=-XX:G1HeapRegionSize=16M
+    server.jvm.additional=-XX:InitiatingHeapOccupancyPercent=35
+    server.jvm.additional=-XX:MaxGCPauseMillis=20
+    
+    # Query execution
+    server.memory.transaction.total.max=2g
+    
+    # Connection handling
+    server.bolt.listen_address=0.0.0.0:7687
+    server.http.listen_address=0.0.0.0:7474
+    
+    # Logging
+    server.logs.config=/var/lib/neo4j/conf/server-logs.xml
+    
+    # Query timeout (30 seconds)
+    db.transaction.timeout=30s

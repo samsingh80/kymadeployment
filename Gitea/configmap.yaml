@@ -1,0 +1,292 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitea-config
+  namespace: kube-scb
+  labels:
+    app.kubernetes.io/name: gitea
+    app.kubernetes.io/component: git-server
+    app.kubernetes.io/part-of: amodels
+data:
+  app.ini: |
+    APP_NAME = aModels Gitea
+    RUN_MODE = prod
+    RUN_USER = git
+    
+    [database]
+    DB_TYPE  = postgres
+    HOST     = postgres.kube-scb.svc.cluster.local:5432
+    NAME     = gitea
+    USER     = gitea
+    PASSWD   = gitea123
+    SSL_MODE = disable
+    CHARSET  = utf8
+    
+    [repository]
+    ROOT                 = /data/git/repositories
+    SCRIPT_TYPE          = bash
+    DEFAULT_BRANCH       = main
+    DEFAULT_PRIVATE      = false
+    MAX_CREATION_LIMIT   = 100
+    ENABLE_PUSH_CREATE_USER = true
+    ENABLE_PUSH_CREATE_ORG  = true
+    DISABLED_REPO_UNITS     = repo.issues,repo.ext_issues,repo.pulls,repo.wiki,repo.ext_wiki
+    DEFAULT_REPO_UNITS      = repo.code,repo.releases,repo.actions
+    FORCE_PRIVATE           = false
+    
+    [repository.local]
+    LOCAL_COPY_PATH = /tmp/gitea/local-repo
+    
+    [repository.upload]
+    ENABLED      = true
+    TEMP_PATH    = /data/gitea/uploads
+    ALLOWED_TYPES = 
+    FILE_MAX_SIZE = 50
+    MAX_FILES     = 10
+    
+    [server]
+    PROTOCOL             = http
+    DOMAIN               = gitea.kube-scb.svc.cluster.local
+    HTTP_PORT            = 3000
+    ROOT_URL             = http://gitea.kube-scb.svc.cluster.local:3000/
+    DISABLE_SSH          = false
+    START_SSH_SERVER     = true
+    SSH_DOMAIN           = gitea.kube-scb.svc.cluster.local
+    SSH_PORT             = 2222
+    SSH_LISTEN_PORT      = 2222
+    OFFLINE_MODE         = false
+    DISABLE_ROUTER_LOG   = false
+    CERT_FILE            = 
+    KEY_FILE             = 
+    STATIC_ROOT_PATH     = 
+    ENABLE_GZIP          = false
+    LANDING_PAGE         = home
+    LFS_START_SERVER     = true
+    LFS_CONTENT_PATH     = /data/git/lfs
+    LFS_JWT_SECRET       = 
+    
+    [session]
+    PROVIDER_CONFIG = /data/gitea/sessions
+    PROVIDER        = file
+    COOKIE_SECURE   = false
+    COOKIE_NAME     = i_like_gitea
+    GC_INTERVAL_TIME = 86400
+    SESSION_LIFE_TIME = 86400
+    
+    [picture]
+    AVATAR_UPLOAD_PATH      = /data/gitea/avatars
+    REPOSITORY_AVATAR_UPLOAD_PATH = /data/gitea/repo-avatars
+    DISABLE_GRAVATAR        = true
+    ENABLE_FEDERATED_AVATAR = false
+    
+    [attachment]
+    ENABLED = true
+    PATH    = /data/gitea/attachments
+    ALLOWED_TYPES = image/jpeg,image/png,application/zip,application/gzip,application/pdf,text/plain
+    MAX_SIZE = 50
+    MAX_FILES = 10
+    
+    [log]
+    MODE      = console
+    LEVEL     = info
+    ROUTER    = console
+    ROOT_PATH = /data/gitea/log
+    
+    [log.console]
+    LEVEL = info
+    
+    [security]
+    INSTALL_LOCK   = true
+    SECRET_KEY     = 
+    LOGIN_REMEMBER_DAYS = 7
+    COOKIE_USERNAME = gitea_awesome
+    COOKIE_REMEMBER_NAME = gitea_incredible
+    REVERSE_PROXY_AUTHENTICATION_USER = X-WEBAUTH-USER
+    REVERSE_PROXY_AUTHENTICATION_EMAIL = X-WEBAUTH-EMAIL
+    MIN_PASSWORD_LENGTH = 8
+    IMPORT_LOCAL_PATHS = false
+    DISABLE_GIT_HOOKS = false
+    
+    [service]
+    ACTIVE_CODE_LIVE_MINUTES = 180
+    RESET_PASSWD_CODE_LIVE_MINUTES = 180
+    REGISTER_EMAIL_CONFIRM = false
+    DISABLE_REGISTRATION = false
+    ALLOW_ONLY_EXTERNAL_REGISTRATION = false
+    REQUIRE_SIGNIN_VIEW = false
+    ENABLE_NOTIFY_MAIL = false
+    ENABLE_BASIC_AUTHENTICATION = true
+    ENABLE_REVERSE_PROXY_AUTHENTICATION = false
+    ENABLE_CAPTCHA = false
+    DEFAULT_KEEP_EMAIL_PRIVATE = true
+    DEFAULT_ALLOW_CREATE_ORGANIZATION = true
+    DEFAULT_ENABLE_TIMETRACKING = true
+    NO_REPLY_ADDRESS = noreply.gitea.kube-scb.svc.cluster.local
+    
+    [webhook]
+    QUEUE_LENGTH = 1000
+    DELIVER_TIMEOUT = 5
+    SKIP_TLS_VERIFY = true
+    ALLOWED_HOST_LIST = *
+    
+    [mailer]
+    ENABLED = false
+    
+    [cache]
+    ENABLED = true
+    ADAPTER = memory
+    INTERVAL = 60
+    HOST    = 
+    
+    [indexer]
+    ISSUE_INDEXER_PATH = /data/gitea/indexers/issues.bleve
+    REPO_INDEXER_ENABLED = true
+    REPO_INDEXER_PATH = /data/gitea/indexers/repos.bleve
+    UPDATE_BUFFER_LEN = 20
+    MAX_FILE_SIZE = 1048576
+    
+    [admin]
+    DISABLE_REGULAR_ORG_CREATION = false
+    
+    [openid]
+    ENABLE_OPENID_SIGNIN = false
+    ENABLE_OPENID_SIGNUP = false
+    
+    [oauth2]
+    ENABLE = false
+    
+    [lfs]
+    PATH = /data/git/lfs
+    
+    [packages]
+    ENABLED = true
+    
+    [actions]
+    ENABLED = true
+    DEFAULT_ACTIONS_URL = https://github.com
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitea-scripts
+  namespace: kube-scb
+  labels:
+    app.kubernetes.io/name: gitea
+    app.kubernetes.io/component: git-server
+    app.kubernetes.io/part-of: amodels
+data:
+  backup-repositories.sh: |
+    #!/bin/bash
+    # Gitea Repository Backup Script
+    set -e
+    
+    BACKUP_DIR="/data/backups/$(date +%Y%m%d_%H%M%S)"
+    mkdir -p "$BACKUP_DIR"
+    
+    echo "Starting Gitea repository backup to $BACKUP_DIR"
+    
+    # Backup repositories
+    if [ -d "/data/git/repositories" ]; then
+        echo "Backing up repositories..."
+        tar -czf "$BACKUP_DIR/repositories.tar.gz" -C /data/git repositories/
+    fi
+    
+    # Backup attachments
+    if [ -d "/data/gitea/attachments" ]; then
+        echo "Backing up attachments..."
+        tar -czf "$BACKUP_DIR/attachments.tar.gz" -C /data/gitea attachments/
+    fi
+    
+    # Backup configuration
+    if [ -f "/data/gitea/conf/app.ini" ]; then
+        echo "Backing up configuration..."
+        cp /data/gitea/conf/app.ini "$BACKUP_DIR/"
+    fi
+    
+    # Backup LFS objects
+    if [ -d "/data/git/lfs" ]; then
+        echo "Backing up LFS objects..."
+        tar -czf "$BACKUP_DIR/lfs.tar.gz" -C /data/git lfs/
+    fi
+    
+    echo "Backup completed successfully in $BACKUP_DIR"
+    ls -la "$BACKUP_DIR"
+    
+  cleanup-old-backups.sh: |
+    #!/bin/bash
+    # Clean up backups older than 30 days
+    set -e
+    
+    BACKUP_ROOT="/data/backups"
+    RETENTION_DAYS=30
+    
+    if [ -d "$BACKUP_ROOT" ]; then
+        echo "Cleaning up backups older than $RETENTION_DAYS days..."
+        find "$BACKUP_ROOT" -type d -name "20*" -mtime +$RETENTION_DAYS -exec rm -rf {} + 2>/dev/null || true
+        echo "Cleanup completed."
+    else
+        echo "Backup directory $BACKUP_ROOT does not exist."
+    fi
+    
+  check-repository-integrity.sh: |
+    #!/bin/bash
+    # Check Git repository integrity
+    set -e
+    
+    REPO_ROOT="/data/git/repositories"
+    FAILED_REPOS=0
+    
+    if [ ! -d "$REPO_ROOT" ]; then
+        echo "Repository root $REPO_ROOT does not exist."
+        exit 1
+    fi
+    
+    echo "Checking repository integrity..."
+    
+    for org_dir in "$REPO_ROOT"/*; do
+        if [ -d "$org_dir" ]; then
+            for repo_dir in "$org_dir"/*; do
+                if [ -d "$repo_dir" ] && [ -f "$repo_dir/HEAD" ]; then
+                    echo "Checking $(basename "$org_dir")/$(basename "$repo_dir")..."
+                    if ! git -C "$repo_dir" fsck --no-progress --no-dangling; then
+                        echo "ERROR: Repository $(basename "$org_dir")/$(basename "$repo_dir") has integrity issues!"
+                        FAILED_REPOS=$((FAILED_REPOS + 1))
+                    fi
+                fi
+            done
+        fi
+    done
+    
+    if [ $FAILED_REPOS -eq 0 ]; then
+        echo "All repositories passed integrity check."
+    else
+        echo "WARNING: $FAILED_REPOS repositories failed integrity check."
+        exit 1
+    fi
+    
+  optimize-repositories.sh: |
+    #!/bin/bash
+    # Optimize Git repositories (git gc)
+    set -e
+    
+    REPO_ROOT="/data/git/repositories"
+    
+    if [ ! -d "$REPO_ROOT" ]; then
+        echo "Repository root $REPO_ROOT does not exist."
+        exit 1
+    fi
+    
+    echo "Optimizing repositories..."
+    
+    for org_dir in "$REPO_ROOT"/*; do
+        if [ -d "$org_dir" ]; then
+            for repo_dir in "$org_dir"/*; do
+                if [ -d "$repo_dir" ] && [ -f "$repo_dir/HEAD" ]; then
+                    echo "Optimizing $(basename "$org_dir")/$(basename "$repo_dir")..."
+                    git -C "$repo_dir" gc --aggressive --prune=now
+                fi
+            done
+        fi
+    done
+    
+    echo "Repository optimization completed."

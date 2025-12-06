@@ -1,0 +1,256 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: localai
+  namespace: kube-scb
+  labels:
+    app.kubernetes.io/name: localai
+    app.kubernetes.io/component: ai-inference
+    app.kubernetes.io/part-of: amodels
+    app.kubernetes.io/version: "latest"
+spec:
+  serviceName: localai-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: localai
+      app.kubernetes.io/component: ai-inference
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: localai
+        app.kubernetes.io/component: ai-inference
+        app.kubernetes.io/part-of: amodels
+        app: localai
+        # Disable Istio sidecar if it causes issues
+        sidecar.istio.io/inject: 'false'
+    spec:
+      imagePullSecrets:
+      - name: registry-secret
+      containers:
+      - name: localai
+        image: docker.io/plturrell/amodel_pro:localai-latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8081
+          name: http
+          protocol: TCP
+        env:
+        # Configuration from ConfigMap
+        - name: MODELS_DIR
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: MODELS_DIR
+        - name: PORT
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: PORT
+        - name: ADDRESS
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: ADDRESS
+        - name: MODEL_PATH
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: MODEL_PATH
+        - name: THREADS
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: THREADS
+        - name: CONTEXT_SIZE
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: CONTEXT_SIZE
+        - name: LOG_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: LOG_LEVEL
+        - name: LOG_FORMAT
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: LOG_FORMAT
+        - name: API_TIMEOUT
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: API_TIMEOUT
+        - name: MAX_REQUEST_SIZE
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: MAX_REQUEST_SIZE
+        - name: CORS_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: CORS_ENABLED
+        - name: CORS_ORIGINS
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: CORS_ORIGINS
+        - name: BENCHMARK_DATA_DIR
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: BENCHMARK_DATA_DIR
+        - name: CONFIG_DIR
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: CONFIG_DIR
+        # Additional environment variables for performance
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"  # Set if GPU available
+        - name: OMP_NUM_THREADS
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: THREADS
+        - name: GOMAXPROCS
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: THREADS
+        
+        # Secrets (API keys not needed for local models)
+        # Uncomment these when API authentication is required:
+        # - name: API_KEY
+        #   valueFrom:
+        #     secretKeyRef:
+        #       name: localai-secret
+        #       key: API_KEY
+        #       optional: true
+        # - name: ADMIN_TOKEN
+        #   valueFrom:
+        #     secretKeyRef:
+        #       name: localai-secret
+        #       key: ADMIN_TOKEN
+        #       optional: true
+        - name: MODEL_LICENSE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: localai-secret
+              key: MODEL_LICENSE_KEY
+              optional: true
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: localai-secret
+              key: DATABASE_URL
+              optional: true
+        - name: EXTERNAL_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: localai-secret
+              key: EXTERNAL_SERVICE_TOKEN
+              optional: true
+        
+        # Reduced resources for clusters with limited storage
+        resources:
+          requests:
+            memory: "4Gi"    # Reduced from 8Gi
+            cpu: "1000m"     # Reduced from 2000m
+          limits:
+            memory: "16Gi"   # Reduced from 32Gi
+            cpu: "4000m"     # Reduced from 8000m
+        
+        # Health checks - using the healthz endpoint from Dockerfile
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 180  # Reduced from 300
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 60   # Reduced from 120
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 60      # Reduced from 90
+        
+        # Security context - run as localai user (uid 1000 from Dockerfile)
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false  # LocalAI needs to write temporary files
+          capabilities:
+            drop:
+            - ALL
+        
+        # Volume mounts for persistent storage and temporary files
+        volumeMounts:
+        - name: models-storage
+          mountPath: /models
+        - name: config-storage
+          mountPath: /workspace/config
+        - name: tmp
+          mountPath: /tmp
+        - name: var-tmp
+          mountPath: /var/tmp
+      
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 2Gi  # Reduced from 4Gi
+      - name: var-tmp
+        emptyDir:
+          sizeLimit: 2Gi  # Reduced from 4Gi
+      
+      # Security context for the pod
+      securityContext:
+        fsGroup: 1000
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroupChangePolicy: "OnRootMismatch"
+  
+  # Minimal volume claim templates with smaller storage requirements
+  volumeClaimTemplates:
+  - metadata:
+      name: models-storage
+      labels:
+        app.kubernetes.io/name: localai
+        app.kubernetes.io/component: ai-inference
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 20Gi   # Reduced from 200Gi - enough for 1-2 small models
+      storageClassName: default
+  - metadata:
+      name: config-storage
+      labels:
+        app.kubernetes.io/name: localai
+        app.kubernetes.io/component: ai-inference
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 1Gi    # Reduced from 5Gi - basic config storage
+      storageClassName: default

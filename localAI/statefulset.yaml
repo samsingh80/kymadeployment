@@ -1,0 +1,330 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: localai
+  namespace: kube-scb
+  labels:
+    app.kubernetes.io/name: localai
+    app.kubernetes.io/component: ai-inference
+    app.kubernetes.io/part-of: amodels
+    app.kubernetes.io/version: "latest"
+spec:
+  serviceName: localai-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: localai
+      app.kubernetes.io/component: ai-inference
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: localai
+        app.kubernetes.io/component: ai-inference
+        app.kubernetes.io/part-of: amodels
+        app: localai
+        # Disable Istio sidecar if it causes issues
+        sidecar.istio.io/inject: 'false'
+    spec:
+      imagePullSecrets:
+      - name: registry-secret
+      
+      # InitContainer to set up model directories and prepare config
+      initContainers:
+      - name: setup-models
+        image: busybox:1.35
+        command: 
+        - sh
+        - -c
+        - |
+          echo "🚀 Setting up LocalAI model directory structure..."
+          
+          # Create all model directories from domains.json
+          mkdir -p /models/gemma-2b-it-gguf
+          mkdir -p /models/gemma-2b-it-tensorrt
+          mkdir -p /models/gemma-2b-gguf  
+          mkdir -p /models/phi-3.5-mini-instruct-pytorch
+          mkdir -p /models/granite-4.0-h-micro-transformers
+          mkdir -p /models/gemma-7b-it-gguf
+          mkdir -p /models/vaultgemma-1b-transformers
+          
+          echo "📦 Created model directories:"
+          ls -la /models/
+          
+          echo ""
+          echo "ℹ️  To upload models, use:"
+          echo "   kubectl cp /path/to/model-files/ kube-scb/localai-0:/models/[model-directory]/"
+          echo ""
+          echo "✅ Model directory setup complete"
+        volumeMounts:
+        - name: models-storage
+          mountPath: /models
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          
+      containers:
+      - name: localai
+        image: docker.io/plturrell/amodel_pro:localai-latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        env:
+        # Configuration from ConfigMap
+        - name: MODELS_DIR
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: MODELS_DIR
+        - name: PORT
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: PORT
+        - name: ADDRESS
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: ADDRESS
+        - name: MODEL_PATH
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: MODEL_PATH
+        - name: THREADS
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: THREADS
+        - name: CONTEXT_SIZE
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: CONTEXT_SIZE
+        - name: LOG_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: LOG_LEVEL
+        - name: LOG_FORMAT
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: LOG_FORMAT
+        - name: API_TIMEOUT
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: API_TIMEOUT
+        - name: MAX_REQUEST_SIZE
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: MAX_REQUEST_SIZE
+        - name: CORS_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: CORS_ENABLED
+        - name: CORS_ORIGINS
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: CORS_ORIGINS
+        - name: BENCHMARK_DATA_DIR
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: BENCHMARK_DATA_DIR
+        - name: CONFIG_DIR
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: CONFIG_DIR
+        # Override config path to use mounted ConfigMap
+        - name: DOMAIN_CONFIG_PATH
+          value: "/workspace/config/domains.json"
+        # Additional environment variables for performance
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"  # Set if GPU available
+        - name: OMP_NUM_THREADS
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: THREADS
+        - name: GOMAXPROCS
+          valueFrom:
+            configMapKeyRef:
+              name: localai-config
+              key: THREADS
+        
+        # Secrets (API keys not needed for local models)
+        # Uncomment these when API authentication is required:
+        # - name: API_KEY
+        #   valueFrom:
+        #     secretKeyRef:
+        #       name: localai-secret
+        #       key: API_KEY
+        #       optional: true
+        # - name: ADMIN_TOKEN
+        #   valueFrom:
+        #     secretKeyRef:
+        #       name: localai-secret
+        #       key: ADMIN_TOKEN
+        #       optional: true
+        - name: MODEL_LICENSE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: localai-secret
+              key: MODEL_LICENSE_KEY
+              optional: true
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: localai-secret
+              key: DATABASE_URL
+              optional: true
+        - name: EXTERNAL_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: localai-secret
+              key: EXTERNAL_SERVICE_TOKEN
+              optional: true
+        
+        # Increased resources for lazy loading open source models
+        resources:
+          requests:
+            memory: "8Gi"    # Increased from 2Gi for model loading
+            cpu: "2000m"     # Increased from 1000m for inference
+          limits:
+            memory: "32Gi"   # Increased from 8Gi to handle large models
+            cpu: "8000m"     # Increased from 4000m for multi-model inference
+            # Uncomment if GPU nodes available
+            # nvidia.com/gpu: 1
+        
+        # Health checks - using the healthz endpoint from Dockerfile
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 300  # Increased for model loading
+          periodSeconds: 30
+          timeoutSeconds: 15
+          failureThreshold: 3
+        
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 120  # Increased for initial model loading
+          periodSeconds: 10
+          timeoutSeconds: 10
+          failureThreshold: 3
+        
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 120  # Increased from 60s - LocalAI takes time to initialize
+          periodSeconds: 30        # Increased from 20s - less frequent checks
+          timeoutSeconds: 20       # Increased from 15s - longer timeout per check
+          failureThreshold: 120    # Increased from 90 - allow up to 60+ minutes for startup
+        
+        # Security context - run as localai user (uid 1000 from Dockerfile)
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false  # LocalAI needs to write temporary files
+          capabilities:
+            drop:
+            - ALL
+        
+        # Volume mounts for persistent storage and temporary files
+        volumeMounts:
+        - name: models-storage
+          mountPath: /models
+        - name: config-storage
+          mountPath: /workspace/config-persistent  # Changed to avoid conflict with domains ConfigMap
+        - name: benchmarks-storage
+          mountPath: /workspace/data/benchmarks
+        - name: model-cache
+          mountPath: /workspace/model-cache  # Additional cache for downloaded models
+        - name: domains-config
+          mountPath: /workspace/config
+          readOnly: true  # Mount as read-only since it's from ConfigMap
+        - name: tmp
+          mountPath: /tmp
+        - name: var-tmp
+          mountPath: /var/tmp
+      
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 4Gi  # Increased for model processing temp files
+      - name: var-tmp
+        emptyDir:
+          sizeLimit: 4Gi  # Increased for model processing temp files
+      - name: domains-config
+        configMap:
+          name: localai-domains-config
+      
+      # Security context for the pod
+      securityContext:
+        fsGroup: 1000
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroupChangePolicy: "OnRootMismatch"
+  
+  # Volume claim templates for StatefulSet persistent storage
+  volumeClaimTemplates:
+  - metadata:
+      name: models-storage
+      labels:
+        app.kubernetes.io/name: localai
+        app.kubernetes.io/component: ai-inference
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 200Gi  # Significantly increased for multiple large models
+      storageClassName: default  # Use default storage class
+  - metadata:
+      name: config-storage
+      labels:
+        app.kubernetes.io/name: localai
+        app.kubernetes.io/component: ai-inference
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 5Gi  # Increased for complex configurations
+      storageClassName: default
+  - metadata:
+      name: benchmarks-storage
+      labels:
+        app.kubernetes.io/name: localai
+        app.kubernetes.io/component: ai-inference
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 20Gi  # Increased for benchmark data and results
+      storageClassName: default
+  - metadata:
+      name: model-cache
+      labels:
+        app.kubernetes.io/name: localai
+        app.kubernetes.io/component: ai-inference
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 100Gi  # Cache for downloaded/processed models
+      storageClassName: default

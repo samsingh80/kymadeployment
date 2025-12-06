@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opensearch-config
+  namespace: kube-scb
+  labels:
+    app.kubernetes.io/name: opensearch
+    app.kubernetes.io/component: search-engine
+data:
+  opensearch.yml: |
+    cluster.name: amodels-opensearch
+    node.roles: [cluster_manager, data, ingest, remote_cluster_client]
+    
+    network.host: 0.0.0.0
+    http.port: 9200
+    transport.port: 9300
+    
+    discovery.type: single-node
+    plugins.security.disabled: true
+    
+    indices.memory.index_buffer_size: 20%
+    indices.queries.cache.size: 10%
+    indices.fielddata.cache.size: 20%
+    
+    logger.level: INFO
+    
+    thread_pool:
+      write:
+        size: 2
+        queue_size: 1000
+      search:
+        size: 4
+        queue_size: 1000
+      get:
+        size: 2
+        queue_size: 1000
+    
+    action.auto_create_index: true
+    action.destructive_requires_name: true
+    bootstrap.memory_lock: true
+    
+    path.data: /usr/share/opensearch/data
+    path.logs: /usr/share/opensearch/logs
+    
+    http.compression: true
+    http.cors.enabled: true
+    http.cors.allow-origin: "*"
+    http.cors.allow-headers: "Authorization, X-Requested-With, Content-Type, Content-Length"
+    
+  log4j2.properties: |
+    status = error
+    
+    appender.console.type = Console
+    appender.console.name = console
+    appender.console.layout.type = PatternLayout
+    appender.console.layout.pattern = [%d{ISO8601}][%-5p][%-25c{1.}] [%node_name]%marker %m%n
+    
+    rootLogger.level = info
+    rootLogger.appenderRef.console.ref = console
+    
+    logger.deprecation.name = org.opensearch.deprecation
+    logger.deprecation.level = warn
+    logger.deprecation.additivity = false
+    
+    logger.index_search_slowlog_rolling.name = index.search.slowlog
+    logger.index_search_slowlog_rolling.level = trace
+    logger.index_search_slowlog_rolling.additivity = false
+    
+    logger.index_indexing_slowlog.name = index.indexing.slowlog.index
+    logger.index_indexing_slowlog.level = trace
+    logger.index_indexing_slowlog.additivity = false
